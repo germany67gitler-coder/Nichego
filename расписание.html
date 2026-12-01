@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14213D">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Звонки 7Б</title>
+<style>
+:root{
+  --bg:#EEF1F6; --card:#FFFFFF; --ink:#14213D; --mute:#6A7488; --line:#DDE3ED;
+  --lesson:#2F6BFF; --break:#1F9D6B; --idle:#6A7488; --soft:#E6EDFF;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){--bg:#0E1320;--card:#172036;--ink:#EAF0FF;--mute:#93A0B8;--line:#26314D;--lesson:#6C95FF;--break:#3CCB92;--idle:#93A0B8;--soft:#1F2D52}
+}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{max-width:520px;margin:0 auto;padding:16px 16px 32px;-webkit-tap-highlight-color:transparent}
+.top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.day{font-size:15px;color:var(--mute)}
+.clock{font-size:15px;font-variant-numeric:tabular-nums;color:var(--mute)}
+.hero{background:var(--card);border-radius:20px;padding:20px;border-left:8px solid var(--accent,var(--idle))}
+.status{font-size:15px;color:var(--accent,var(--idle));font-weight:600}
+.name{font-size:26px;font-weight:700;margin:4px 0 2px;line-height:1.15}
+.sub{font-size:14px;color:var(--mute);min-height:18px}
+.count{font-size:56px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-1px;margin-top:14px;line-height:1}
+.count small{display:block;font-size:14px;font-weight:500;color:var(--mute);letter-spacing:0;margin-top:6px}
+.bar{height:6px;border-radius:3px;background:var(--line);margin-top:16px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent,var(--idle));transition:width .5s}
+.tabs{display:flex;gap:6px;margin:18px 0 10px}
+.tabs button{flex:1;padding:10px 0;border:0;border-radius:12px;background:var(--card);color:var(--mute);font:600 15px inherit;font-family:inherit}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+.list{background:var(--card);border-radius:16px;overflow:hidden}
+.row{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:13px 16px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .n{font-weight:700;color:var(--mute)}
+.row .s{font-size:16px}
+.row .t{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.row.now{background:var(--soft)}
+.row.now .n,.row.now .s{color:var(--lesson);font-weight:700}
+.row.done{opacity:.45}
+.note{font-size:12px;color:var(--mute);margin-top:12px;text-align:center}
+</style>
+</head>
+<body>
+<div class="top"><div class="day" id="day"></div><div class="clock" id="clock"></div></div>
+
+<section class="hero" id="hero">
+  <div class="status" id="status"></div>
+  <div class="name" id="name"></div>
+  <div class="sub" id="sub"></div>
+  <div class="count" id="count"></div>
+  <div class="bar"><i id="fill"></i></div>
+</section>
+
+<div class="tabs" id="tabs"></div>
+<div class="list" id="list"></div>
+<p class="note">Смена 1 · 7Б класс</p>
+
+<script>
+// Звонки: [начало, конец]
+const BELLS = [["8:30","9:10"],["9:20","10:00"],["10:20","11:00"],["11:20","12:00"],["12:15","12:55"],["13:05","13:45"],["13:55","14:35"]];
+
+// Расписание по дням (1 = понедельник). null = урока нет.
+const SCHEDULE = {
+  1: ["Разговоры о важном","Алгебра","ОБЗР","Статистика","Русский язык","Технология","Технология"],
+  2: ["География","Физика","История","Геометрия","Английский язык","Русский язык","Литература"],
+  3: ["Русский язык","Музыка","Русский язык","Алгебра","Физика","Английский язык","Физкультура"],
+  4: [null,"Английский язык / Информатика","Геометрия","Биология","География","История","Россия — мои горизонты"],
+  5: ["Физкультура","Физкультура","История","Алгебра","Английский язык / Информатика","ИЗО","Литература"]
+};
+
+const DAYS_SHORT = ["Вс","Пн","Вт","Ср","Чт","Пт","Сб"];
+const DAYS_FULL = ["Воскресенье","Понедельник","Вторник","Среда","Четверг","Пятница","Суббота"];
+const DAYS_IN = ["в воскресенье","в понедельник","во вторник","в среду","в четверг","в пятницу","в субботу"];
+
+const toSec = s => { const [h,m] = s.split(":").map(Number); return h*3600 + m*60; };
+const B = BELLS.map(([a,b]) => [toSec(a), toSec(b)]);
+const pad = n => String(n).padStart(2,"0");
+
+function fmt(sec){
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60), s = sec%60;
+  return h ? `${h} ч ${pad(m)} мин` : `${pad(m)}:${pad(s)}`;
+}
+function hm(sec){ return `${Math.floor(sec/3600)}:${pad(Math.floor(sec%3600/60))}`; }
+
+function lessonsOf(day){
+  return (SCHEDULE[day] || []).map((name,i) => name ? {i, name, start:B[i][0], end:B[i][1]} : null).filter(Boolean);
+}
+
+// Ближайший учебный день после сегодняшнего
+function nextSchoolDay(from){
+  for(let k=1;k<=7;k++){ const d=(from+k)%7; if(SCHEDULE[d]) return {d,k}; }
+}
+
+let selected = null;
+
+function tick(){
+  const now = new Date(), day = now.getDay();
+  const t = now.getHours()*3600 + now.getMinutes()*60 + now.getSeconds();
+  const L = lessonsOf(day);
+  const hero = document.getElementById("hero");
+  let accent="var(--idle)", status="", name="", sub="", count="", countLabel="", pct=0, nowIdx=-1;
+
+  document.getElementById("day").textContent = DAYS_FULL[day];
+  document.getElementById("clock").textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+  if(!L.length){
+    const nx = nextSchoolDay(day), f = lessonsOf(nx.d)[0];
+    status="Сегодня уроков нет"; name = nx.k===1 ? "Завтра учёба" : `Учёба ${DAYS_IN[nx.d]}`;
+    sub = `Первый урок в ${hm(f.start)} — ${f.name}`;
+  } else if(t >= L[L.length-1].end){
+    const nx = nextSchoolDay(day), f = lessonsOf(nx.d)[0];
+    status="Уроки закончились"; name = "Можно отдыхать";
+    sub = `${nx.k===1 ? "Завтра" : DAYS_IN[nx.d][0].toUpperCase()+DAYS_IN[nx.d].slice(1)} первый урок в ${hm(f.start)} — ${f.name}`;
+  } else {
+    const cur = L.find(l => t>=l.start && t<l.end);
+    if(cur){
+      accent="var(--lesson)"; nowIdx=cur.i;
+      status=`Идёт ${cur.i+1} урок`; name=cur.name;
+      const nxt = L.find(l => l.start>=cur.end);
+      sub = nxt ? `Дальше: ${nxt.name}` : "Это последний урок";
+      count=fmt(cur.end-t); countLabel=`до звонка в ${hm(cur.end)}`;
+      pct=(t-cur.start)/(cur.end-cur.start)*100;
+    } else {
+      const nxt = L.find(l => l.start>t);
+      const prev = [...L].reverse().find(l => l.end<=t);
+      accent="var(--break)";
+      if(prev){
+        status="Перемена"; name=`Дальше: ${nxt.name}`;
+        sub=`${nxt.i+1} урок в ${hm(nxt.start)}`;
+        pct=(t-prev.end)/(nxt.start-prev.end)*100;
+      } else {
+        status="Утро"; name=`Первый урок: ${nxt.name}`; sub=`Начало в ${hm(nxt.start)}`;
+      }
+      count=fmt(nxt.start-t); countLabel=`до ${nxt.i+1} урока`;
+    }
+  }
+
+  hero.style.setProperty("--accent", accent);
+  document.getElementById("status").textContent = status;
+  document.getElementById("name").textContent = name;
+  document.getElementById("sub").textContent = sub;
+  document.getElementById("count").innerHTML = count ? `${count}<small>${countLabel}</small>` : "";
+  document.getElementById("fill").style.width = Math.min(100,Math.max(0,pct)) + "%";
+  document.querySelector(".bar").style.display = count ? "" : "none";
+
+  renderList(day, t, nowIdx);
+}
+
+function renderTabs(today){
+  const box = document.getElementById("tabs");
+  box.innerHTML = "";
+  [1,2,3,4,5].forEach(d => {
+    const b = document.createElement("button");
+    b.textContent = DAYS_SHORT[d];
+    b.className = d===selected ? "on" : "";
+    b.onclick = () => { selected = d; renderTabs(today); tick(); };
+    box.appendChild(b);
+  });
+}
+
+function renderList(today, t, nowIdx){
+  const list = document.getElementById("list");
+  const isToday = selected === today;
+  list.innerHTML = lessonsOf(selected).map(l => {
+    let cls = "row";
+    if(isToday){ if(l.i===nowIdx) cls+=" now"; else if(t>=l.end) cls+=" done"; }
+    return `<div class="${cls}"><span class="n">${l.i+1}</span><span class="s">${l.name}</span><span class="t">${hm(l.start)}–${hm(l.end)}</span></div>`;
+  }).join("");
+}
+
+// Стартовый день вкладки: сегодня, а в выходной или после уроков — следующий учебный
+(function init(){
+  const now = new Date(), day = now.getDay();
+  const t = now.getHours()*3600 + now.getMinutes()*60;
+  const L = lessonsOf(day);
+  selected = (L.length && t < L[L.length-1].end) ? day : nextSchoolDay(day).d;
+  renderTabs(day);
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>
